@@ -514,14 +514,16 @@
     // Default configuration for multi-app OAuth hub
     let BACKEND_URL = '';
 
-    // Product Hub (Next.js dashboard): state = "product-hub-ml" | "product-hub-bling".
+    // Product Hub (Next.js dashboard): state = "product-hub-ml" | "product-hub-bling" or "product-hub-ml__<host>"
     // Navigated with a plain GET (code & state appended) to the app's OAuth callback.
-    const PRODUCT_HUB_BASE = 'http://localhost:3000/api/oauth';
     let HUB_CALLBACK = null;
 
     // Smart route determination
-    if (state && /^product-hub-(ml|bling)$/.test(state)) {
-      HUB_CALLBACK = PRODUCT_HUB_BASE + '/' + state.replace('product-hub-', '') + '/callback';
+    if (state && /^product-hub-(ml|bling)(__.*)?$/.test(state)) {
+      const parts = state.split('__');
+      const provider = parts[0].replace('product-hub-', '');
+      const targetHost = parts[1] || '192.168.237.102:3000';
+      HUB_CALLBACK = 'http://' + targetHost + '/api/oauth/' + provider + '/callback';
       BACKEND_URL = HUB_CALLBACK;
     } else if (state === 'catalog' || (state && state.includes('catalog')) || (state && state.includes('studio'))) {
       // Direct POST to Bling Catalog Studio backend running locally on port 8000
