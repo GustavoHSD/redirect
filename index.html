@@ -514,8 +514,16 @@
     // Default configuration for multi-app OAuth hub
     let BACKEND_URL = '';
 
+    // Product Hub (Next.js dashboard): state = "product-hub-ml" | "product-hub-bling".
+    // Navigated with a plain GET (code & state appended) to the app's OAuth callback.
+    const PRODUCT_HUB_BASE = 'http://localhost:3000/api/oauth';
+    let HUB_CALLBACK = null;
+
     // Smart route determination
-    if (state === 'catalog' || (state && state.includes('catalog')) || (state && state.includes('studio'))) {
+    if (state && /^product-hub-(ml|bling)$/.test(state)) {
+      HUB_CALLBACK = PRODUCT_HUB_BASE + '/' + state.replace('product-hub-', '') + '/callback';
+      BACKEND_URL = HUB_CALLBACK;
+    } else if (state === 'catalog' || (state && state.includes('catalog')) || (state && state.includes('studio'))) {
       // Direct POST to Bling Catalog Studio backend running locally on port 8000
       BACKEND_URL = 'http://localhost:8000/api/bling/oauth/callback';
     } else if (state === 'pdv' || (state && state.includes('pdv'))) {
@@ -610,7 +618,7 @@
         sendBtn.textContent = 'Abrir no Aplicativo';
       } else if (fallbackUrl) {
         sendBtn.style.display = 'inline-flex';
-        if (fallbackUrl.startsWith('http')) {
+        if (fallbackUrl.startsWith('http') && !HUB_CALLBACK) {
           sendBtn.textContent = 'Enviar ao Backend';
         } else {
           sendBtn.textContent = 'Abrir no Aplicativo';
@@ -629,9 +637,35 @@
         }
       }, intervalTime);
 
-      // Perform automatic redirection
+      // Perform automatic redirection or background transmission + window.close()
       setTimeout(() => {
-        if (deepLink) {
+        if (fallbackUrl && fallbackUrl.startsWith('http') && !HUB_CALLBACK) {
+          statusEl.textContent = 'Autenticando com o servidor local...';
+          fetch(fallbackUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code: code, state: state })
+          })
+          .then(response => {
+            if (response.ok) {
+              setCardState('state-success', 'Conectado com Sucesso!');
+              statusEl.textContent = 'Autenticação concluída. Esta janela será fechada automaticamente...';
+              // Notify opener window if present
+              if (window.opener) {
+                try { window.opener.postMessage({ type: 'BLING_AUTH_SUCCESS' }, '*'); } catch (e) {}
+              }
+              setTimeout(() => {
+                window.close();
+              }, 800);
+            } else {
+              throw new Error('HTTP ' + response.status);
+            }
+          })
+          .catch(err => {
+            setCardState('state-error', 'Erro ao Transmitir');
+            statusEl.textContent = 'Falha ao comunicar com o servidor: ' + err.message;
+          });
+        } else if (deepLink) {
           window.location.href = getRedirectUrl(deepLink, code, state);
           
           if (fallbackUrl) {
@@ -709,7 +743,7 @@
           }, 2500);
         }
       } else if (fallbackUrl) {
-        if (fallbackUrl.startsWith('http')) {
+        if (fallbackUrl.startsWith('http') && !HUB_CALLBACK) {
           sendResult.style.color = 'var(--muted)';
           sendResult.textContent = 'Enviando ao servidor...';
 
@@ -723,7 +757,13 @@
           .then(response => {
             if (response.ok) {
               sendResult.style.color = 'var(--success)';
-              sendResult.textContent = 'Código transmitido com sucesso!';
+              sendResult.textContent = 'Código transmitido com sucesso! Fechando janela...';
+              if (window.opener) {
+                try { window.opener.postMessage({ type: 'BLING_AUTH_SUCCESS' }, '*'); } catch (e) {}
+              }
+              setTimeout(() => {
+                window.close();
+              }, 800);
             } else {
               throw new Error('Código HTTP ' + response.status);
             }
